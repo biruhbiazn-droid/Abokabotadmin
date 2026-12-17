@@ -1,0 +1,777 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bingo Admin — Balances, Wallet Requests & Users</title>
+
+<style>
+:root {
+  --bg:#0b1020;
+  --panel:#131b33;
+  --panel-2:#192444;
+  --text:#f1f5ff;
+  --muted:#94a3b8;
+  --border:rgba(148,163,184,.18);
+  --accent:#0284c7;
+  --ok:#22c55e;
+  --warn:#f59e0b;
+  --err:#ef4444;
+}
+
+* {box-sizing:border-box;}
+
+body {
+  margin:0;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  line-height:1.45;
+}
+
+.wrap {
+  max-width:1200px;
+  margin:auto;
+  padding:20px;
+}
+
+header {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:center;
+  gap:12px;
+  margin-bottom:20px;
+  padding-bottom:14px;
+  border-bottom:1px solid var(--border);
+}
+
+h1 {margin:0;font-size:1.35rem;}
+.sub {color:var(--muted);font-size:.88rem;}
+
+.row-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  align-items:center;
+}
+
+button,input,select {
+  font:inherit;
+  border-radius:8px;
+  border:1px solid var(--border);
+  background:var(--panel-2);
+  color:var(--text);
+  padding:8px 12px;
+}
+
+button {
+  cursor:pointer;
+  font-weight:600;
+}
+
+button:hover:not(:disabled) {opacity:.92;}
+button:disabled {opacity:.45;cursor:not-allowed;}
+
+.btn-primary {background:#0284c7;border-color:#0284c7;}
+.btn-approve {background:#15803d;border-color:#15803d;}
+.btn-reject {background:#b45309;border-color:#b45309;}
+.btn-danger {background:#b91c1c;border-color:#b91c1c;}
+
+.stats {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+  gap:12px;
+  margin-bottom:20px;
+}
+
+.stat-card {
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:14px;
+}
+
+.stat-label {
+  color:var(--muted);
+  font-size:.8rem;
+  text-transform:uppercase;
+  letter-spacing:.04em;
+}
+
+.stat-value {
+  font-size:1.35rem;
+  font-weight:700;
+  margin-top:4px;
+}
+
+.notice {
+  margin-bottom:16px;
+  padding:10px 14px;
+  border-radius:10px;
+  border:1px solid var(--border);
+  background:var(--panel);
+  display:none;
+}
+
+.notice.show {display:block;}
+.notice.ok {border-color:rgba(34,197,94,.45);color:#86efac;}
+.notice.err {border-color:rgba(239,68,68,.45);color:#fca5a5;}
+
+.panel {
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:16px;
+  margin-bottom:20px;
+}
+
+.panel-head {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  margin-bottom:12px;
+}
+
+.panel-head h2 {margin:0;font-size:1.05rem;}
+
+.table-wrap {overflow-x:auto;}
+
+table {
+  width:100%;
+  border-collapse:collapse;
+  min-width:720px;
+}
+
+th,td {
+  text-align:left;
+  padding:10px 12px;
+  border-bottom:1px solid var(--border);
+  font-size:.9rem;
+}
+
+th {
+  color:var(--muted);
+  font-size:.78rem;
+  text-transform:uppercase;
+  letter-spacing:.04em;
+}
+
+.badge {
+  display:inline-block;
+  padding:2px 8px;
+  border-radius:999px;
+  font-size:.76rem;
+  font-weight:700;
+  text-transform:uppercase;
+}
+
+.badge-pending {background:rgba(245,158,11,.2);color:#fcd34d;}
+.badge-approved {background:rgba(34,197,94,.2);color:#86efac;}
+.badge-rejected {background:rgba(239,68,68,.2);color:#fca5a5;}
+
+.empty {
+  color:var(--muted);
+  padding:18px;
+  text-align:center;
+}
+
+.config-box {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+  gap:10px;
+  margin-bottom:8px;
+}
+
+.config-field {
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+}
+
+.config-field label {
+  font-size:.78rem;
+  color:var(--muted);
+}
+
+input {min-width:0;width:100%;}
+
+@media(max-width:600px) {
+  .wrap {padding:12px;}
+  header {align-items:flex-start;}
+}
+</style>
+</head>
+
+<body>
+<div class="wrap">
+
+<header>
+  <div>
+    <h1>Bingo Admin Panel</h1>
+    <div class="sub">
+      View balances, approve/reject wallet requests, and manage users
+    </div>
+  </div>
+  <div class="row-actions">
+    <button id="refreshBtn" class="btn-primary" onclick="refreshAll()">
+      Refresh Data
+    </button>
+  </div>
+</header>
+
+<div id="connPanel" class="panel">
+  <div class="panel-head">
+    <h2>Supabase Connection</h2>
+    <span id="connStatus" class="sub">Connecting...</span>
+  </div>
+
+  <div class="config-box">
+    <div class="config-field">
+      <label for="sbUrlInput">Supabase Project URL</label>
+      <input id="sbUrlInput" type="text">
+    </div>
+
+    <div class="config-field">
+      <label for="sbKeyInput">Supabase Publishable Key</label>
+      <input id="sbKeyInput" type="password">
+    </div>
+
+    <div class="config-field">
+      <label for="reqTableInput">Wallet Requests Table</label>
+      <input id="reqTableInput" type="text" value="bingo_wallet_requests">
+    </div>
+
+    <div class="config-field" style="justify-content:flex-end">
+      <button class="btn-primary" onclick="initClientFromInputs()">
+        Reconnect & Load
+      </button>
+    </div>
+  </div>
+</div>
+
+<div id="noticeBox" class="notice" role="status"></div>
+
+<section class="stats">
+  <div class="stat-card">
+    <div class="stat-label">Total Users</div>
+    <div id="statUsersCount" class="stat-value">0</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-label">Total User Balances</div>
+    <div id="statTotalBalance" class="stat-value">0 BIRR</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-label">Pending Requests</div>
+    <div id="statPendingReqs" class="stat-value">0</div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-label">Total Games Played</div>
+    <div id="statGamesCount" class="stat-value">0</div>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Deposit & Withdrawal Requests</h2>
+
+    <div class="row-actions">
+      <select id="reqStatusFilter" onchange="renderRequests()">
+        <option value="all">All Statuses</option>
+        <option value="pending" selected>Pending Only</option>
+        <option value="approved">Approved</option>
+        <option value="rejected">Rejected</option>
+      </select>
+
+      <select id="reqTypeFilter" onchange="renderRequests()">
+        <option value="all">All Types</option>
+        <option value="deposit">Deposit</option>
+        <option value="withdraw">Withdraw</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>User</th>
+          <th>Type</th>
+          <th>Amount</th>
+          <th>Status</th>
+          <th>Note / Ref</th>
+          <th>Date</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+
+      <tbody id="requestsTbody">
+        <tr><td colspan="7" class="empty">Loading requests...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Users & Balances</h2>
+    <div class="row-actions">
+      <input
+        id="userSearchInput"
+        type="search"
+        placeholder="Search username or ID..."
+        oninput="renderUsers()"
+      >
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Username</th>
+          <th>Unique ID</th>
+          <th>Balance</th>
+          <th>Games Played</th>
+          <th>Total Bets</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+
+      <tbody id="usersTbody">
+        <tr><td colspan="6" class="empty">Loading users...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script>
+"use strict";
+
+const SUPABASE_URL = "https://eagqiaupvqmwhgaaoqio.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ZqgPcggqaC7SwbgYPriUQw_q--IC4EW";
+
+let sbClient = null;
+let usersList = [];
+let requestsList = [];
+let totalGamesCount = 0;
+
+const USERS_TABLE = "bingo_users";
+const GAMES_TABLE = "bingo_games";
+const ROUND_CARDS_TABLE = "bingo_round_cards";
+const REQUESTS_TABLE = "bingo_wallet_requests";
+
+function getRequestsTableName() {
+  return document.getElementById("reqTableInput").value.trim()
+    || REQUESTS_TABLE;
+}
+
+function formatBirr(val) {
+  return `${(Number(val) || 0).toLocaleString()} BIRR`;
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g,"&amp;")
+    .replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;")
+    .replace(/"/g,"&quot;")
+    .replace(/'/g,"&#39;");
+}
+
+function showNotice(msg,kind="ok") {
+  const box = document.getElementById("noticeBox");
+  box.textContent = msg;
+  box.className = `notice show ${kind}`;
+}
+
+function setConnStatus(text) {
+  document.getElementById("connStatus").textContent = text;
+}
+
+function createClientWithCreds(url,key) {
+  if (!window.supabase || !window.supabase.createClient) {
+    showNotice("Supabase JS library failed to load.","err");
+    return null;
+  }
+
+  const client = window.supabase.createClient(url,key);
+  window.db = client;
+  return client;
+}
+
+function normalizeRequestRow(row) {
+  const rawType = String(
+    row?.type ?? row?.request_type ?? ""
+  ).toLowerCase().trim();
+
+  const normalizedType =
+    rawType === "withdrawal" ? "withdraw" : rawType;
+
+  return {
+    ...row,
+    id:row?.id,
+    type:normalizedType,
+    amount:Number(row?.amount) || 0,
+    status:String(row?.status ?? "pending").toLowerCase().trim(),
+    unique_id:String(
+      row?.unique_id ?? row?.player_id ?? row?.user_id ?? ""
+    ).trim(),
+    username:String(row?.username ?? "").trim(),
+    note:row?.note ?? row?.reference ?? row?.payment_ref ?? "",
+    created_at:row?.created_at ?? row?.submitted_at ?? row?.inserted_at ?? null
+  };
+}
+
+async function fetchRequestsSafely(table) {
+  const result = await sbClient
+    .from(table)
+    .select("*")
+    .order("created_at",{ascending:false});
+
+  if (!result.error) {
+    return (result.data || []).map(normalizeRequestRow);
+  }
+
+  const fallback = await sbClient.from(table).select("*");
+
+  if (fallback.error) {
+    throw new Error(`Requests load error: ${fallback.error.message}`);
+  }
+
+  return (fallback.data || []).map(normalizeRequestRow);
+}
+
+function initClientFromInputs() {
+  const url = document.getElementById("sbUrlInput").value.trim()
+    || SUPABASE_URL;
+
+  const key = document.getElementById("sbKeyInput").value.trim()
+    || SUPABASE_PUBLISHABLE_KEY;
+
+  if (!url || !key) {
+    showNotice("Enter both Supabase URL and Publishable Key.","err");
+    return;
+  }
+
+  sbClient = createClientWithCreds(url,key);
+
+  if (sbClient) {
+    setConnStatus("Connected to Supabase");
+    refreshAll();
+  }
+}
+
+function autoInitClient() {
+  document.getElementById("sbUrlInput").value = SUPABASE_URL;
+  document.getElementById("sbKeyInput").value = SUPABASE_PUBLISHABLE_KEY;
+  document.getElementById("reqTableInput").value = REQUESTS_TABLE;
+
+  sbClient = createClientWithCreds(
+    SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY
+  );
+
+  if (sbClient) {
+    setConnStatus("Connected to Supabase");
+    refreshAll();
+  } else {
+    setConnStatus("Supabase SDK not loaded");
+  }
+}
+
+async function refreshAll() {
+  if (!sbClient) {
+    showNotice("Supabase client is not connected yet.","err");
+    return;
+  }
+
+  const btn = document.getElementById("refreshBtn");
+  btn.disabled = true;
+
+  try {
+    const reqTable = getRequestsTableName();
+
+    const [usersRes,reqsRows,gamesCountRes] = await Promise.all([
+      sbClient.from(USERS_TABLE).select("*"),
+      fetchRequestsSafely(reqTable),
+      sbClient.from(GAMES_TABLE).select(
+        "game_number",
+        {count:"exact",head:true}
+      )
+    ]);
+
+    if (usersRes.error) {
+      throw new Error(`Users load error: ${usersRes.error.message}`);
+    }
+
+    usersList = (usersRes.data || []).sort(
+      (a,b) => (Number(b.balance)||0) - (Number(a.balance)||0)
+    );
+
+    requestsList = reqsRows;
+    totalGamesCount = Number(gamesCountRes.count) || 0;
+
+    updateSummaryStats();
+    renderRequests();
+    renderUsers();
+
+    showNotice("Data refreshed successfully.","ok");
+
+  } catch(err) {
+    showNotice(err.message || "Failed to load admin data.","err");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function updateSummaryStats() {
+  const totalUsers = usersList.length;
+
+  const totalBal = usersList.reduce(
+    (sum,u) => sum + (Number(u.balance)||0),0
+  );
+
+  const pendingCount = requestsList.filter(
+    r => r.status === "pending"
+  ).length;
+
+  document.getElementById("statUsersCount").textContent = totalUsers;
+  document.getElementById("statTotalBalance").textContent = formatBirr(totalBal);
+  document.getElementById("statPendingReqs").textContent = pendingCount;
+  document.getElementById("statGamesCount").textContent = totalGamesCount;
+}
+
+function renderRequests() {
+  const tbody = document.getElementById("requestsTbody");
+
+  const statusFilter =
+    document.getElementById("reqStatusFilter").value;
+
+  const typeFilter =
+    document.getElementById("reqTypeFilter").value;
+
+  const filtered = requestsList.filter(r => {
+    if (statusFilter !== "all" && r.status !== statusFilter) return false;
+    if (typeFilter !== "all" && r.type !== typeFilter) return false;
+    return true;
+  });
+
+  if (!filtered.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="7" class="empty">No matching wallet requests.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(r => {
+    const status = r.status || "pending";
+    const isPending = status === "pending";
+
+    const dateStr = r.created_at
+      ? new Date(r.created_at).toLocaleString()
+      : "-";
+
+    return `
+      <tr>
+        <td>
+          <strong>${escapeHtml(r.username || r.unique_id || "Unknown")}</strong>
+          <div class="sub">${escapeHtml(r.unique_id || "")}</div>
+        </td>
+
+        <td>${escapeHtml((r.type || "unknown").toUpperCase())}</td>
+
+        <td><strong>${formatBirr(r.amount)}</strong></td>
+
+        <td>
+          <span class="badge badge-${escapeHtml(status)}">
+            ${escapeHtml(status)}
+          </span>
+        </td>
+
+        <td>${escapeHtml(r.note || "-")}</td>
+
+        <td class="sub">${escapeHtml(dateStr)}</td>
+
+        <td>
+          <div class="row-actions">
+            <button
+              class="btn-approve"
+              ${!isPending ? "disabled" : ""}
+              onclick="reviewRequest('${escapeHtml(r.id)}','approved')"
+            >Approve</button>
+
+            <button
+              class="btn-reject"
+              ${!isPending ? "disabled" : ""}
+              onclick="reviewRequest('${escapeHtml(r.id)}','rejected')"
+            >Reject</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+/*
+  IMPORTANT:
+  This function ONLY updates the wallet request status.
+  It NEVER modifies bingo_users.balance.
+  It NEVER modifies bingo_users.transactions.
+*/
+
+async function reviewRequest(requestId,nextStatus) {
+  if (!sbClient) return;
+
+  if (!["approved","rejected"].includes(nextStatus)) return;
+
+  const reqTable = getRequestsTableName();
+
+  const reqRow = requestsList.find(
+    r => String(r.id) === String(requestId)
+  );
+
+  if (!reqRow) return;
+
+  if (reqRow.status !== "pending") {
+    showNotice("This request has already been processed.","err");
+    return;
+  }
+
+  const action = nextStatus === "approved" ? "approve" : "reject";
+
+  if (!confirm(`Are you sure you want to ${action} request #${requestId}?`)) {
+    return;
+  }
+
+  try {
+    // ONLY UPDATE THE WALLET REQUEST TABLE.
+    // No query is executed against bingo_users here.
+
+    const {data,error} = await sbClient
+      .from(reqTable)
+      .update({status:nextStatus})
+      .eq("id",requestId)
+      .eq("status","pending")
+      .select("id");
+
+    if (error) {
+      throw new Error(`Request update failed: ${error.message}`);
+    }
+
+    if (!data || data.length === 0) {
+      throw new Error(
+        "Request was not updated. It may already have been processed or permission was denied."
+      );
+    }
+
+    showNotice(
+      `Request #${requestId} marked as ${nextStatus}. User balance was not changed.`,
+      "ok"
+    );
+
+    await refreshAll();
+
+  } catch(err) {
+    showNotice(err.message || "Error reviewing request.","err");
+  }
+}
+
+function renderUsers() {
+  const tbody = document.getElementById("usersTbody");
+
+  const q = String(
+    document.getElementById("userSearchInput").value || ""
+  ).trim().toLowerCase();
+
+  const filtered = usersList.filter(u => {
+    const uname = String(u.username || "").toLowerCase();
+    const uid = String(u.unique_id || "").toLowerCase();
+
+    return !q || uname.includes(q) || uid.includes(q);
+  });
+
+  if (!filtered.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="6" class="empty">No matching users found.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(u => {
+    const uid = String(u.unique_id || "");
+    const uname = String(u.username || "User");
+
+    return `
+      <tr>
+        <td><strong>${escapeHtml(uname)}</strong></td>
+
+        <td class="sub">${escapeHtml(uid || "-")}</td>
+
+        <td><strong>${formatBirr(u.balance)}</strong></td>
+
+        <td>${Number(u.games_played)||0}</td>
+
+        <td>${formatBirr(u.total_bet_amount)}</td>
+
+        <td>
+          <button
+            class="btn-danger"
+            onclick="deleteUser('${escapeHtml(uid)}','${escapeHtml(uname)}')"
+          >Delete</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+async function deleteUser(uniqueId,username) {
+  if (!sbClient || !uniqueId) return;
+
+  const confirmed = confirm(
+    `Delete user "${username}" (${uniqueId})? This action cannot be undone.`
+  );
+
+  if (!confirmed) return;
+
+  try {
+    const {error:cardsError} = await sbClient
+      .from(ROUND_CARDS_TABLE)
+      .delete()
+      .eq("player_id",uniqueId);
+
+    if (cardsError) {
+      throw new Error(`Failed to delete user's round cards: ${cardsError.message}`);
+    }
+
+    const {error} = await sbClient
+      .from(USERS_TABLE)
+      .delete()
+      .eq("unique_id",uniqueId);
+
+    if (error) {
+      throw new Error(`Failed to delete user: ${error.message}`);
+    }
+
+    showNotice(`Deleted user ${username} (${uniqueId}).`,"ok");
+
+    await refreshAll();
+
+  } catch(err) {
+    showNotice(err.message || "Error deleting user.","err");
+  }
+}
+
+window.addEventListener("DOMContentLoaded",autoInitClient);
+</script>
+
+</body>
+</html>
