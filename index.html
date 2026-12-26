@@ -297,7 +297,6 @@ td{
 </section>
 </div>
 
-<!-- Supabase SDK loader with fallback CDN -->
 <script>
 window.supabaseReady = new Promise((resolve, reject) => {
   if (window.supabase?.createClient) {
@@ -416,7 +415,6 @@ function createClientWithCreds(url,key){
   }
 }
 
-/* Normalize request information, including phone and payment details. */
 function normalizeRequestRow(row){
   const rawType = String(row?.type ?? row?.request_type ?? "").toLowerCase().trim();
 
@@ -548,23 +546,6 @@ function updateSummaryStats(){
   document.getElementById("statGamesCount").textContent = totalGamesCount;
 }
 
-/* Find the matching account using unique ID first, then username. */
-function findMatchingUser(reqRow){
-  const targetId = String(reqRow.unique_id||"").trim().toUpperCase();
-  const targetUser = String(reqRow.username||"").trim().toLowerCase();
-
-  return usersList.find(u=>{
-    const uId = String(u.unique_id||"").trim().toUpperCase();
-    const uName = String(u.username||"").trim().toLowerCase();
-
-    if(targetId && uId && targetId===uId) return true;
-    if(targetUser && uName && targetUser===uName) return true;
-
-    return false;
-  }) || null;
-}
-
-/* Display all request information, including withdrawal phone and note. */
 function renderRequests(){
   const tbody = document.getElementById("requestsTbody");
   const statusFilter = document.getElementById("reqStatusFilter").value;
@@ -596,15 +577,11 @@ function renderRequests(){
           <div class="user-id">${escapeHtml(r.unique_id || "No ID")}</div>
         </td>
 
-        <td>
-          <strong>${escapeHtml((r.type||"?").toUpperCase())}</strong>
-        </td>
+        <td><strong>${escapeHtml((r.type||"?").toUpperCase())}</strong></td>
 
         <td><strong>${formatBirr(r.amount)}</strong></td>
 
-        <td>
-          <span class="phone-number">${escapeHtml(phone)}</span>
-        </td>
+        <td><span class="phone-number">${escapeHtml(phone)}</span></td>
 
         <td>
           <div class="request-detail" title="${escapeHtml(note)}">
@@ -637,13 +614,10 @@ function renderRequests(){
 }
 
 /*
-  Approving a deposit:
-  Add amount to the user's balance.
-
-  Approving a withdrawal:
-  Deduct amount from the user's balance.
-
-  Both actions record a transaction in the user's transactions array.
+  IMPORTANT:
+  This function ONLY changes the wallet request status.
+  It does NOT update bingo_users.balance.
+  It does NOT update bingo_users.transactions.
 */
 async function reviewRequest(requestId,nextStatus){
   if(!sbClient || !["approved","rejected"].includes(nextStatus)) return;
@@ -673,90 +647,27 @@ async function reviewRequest(requestId,nextStatus){
   renderRequests();
 
   try{
-    const reqType = String(reqRow.type||"").toLowerCase();
-    const amount = Number(reqRow.amount)||0;
-
-    if(amount<=0) throw new Error("Invalid request amount.");
-
-    if(nextStatus==="approved"){
-
-      if(reqType!=="deposit" && reqType!=="withdraw"){
-        throw new Error("Unknown wallet request type.");
-      }
-
-      const userRow = findMatchingUser(reqRow);
-
-      if(!userRow){
-        throw new Error("Matching user record not found. Balance was not changed.");
-      }
-
-      const currentBal = Number(userRow.balance)||0;
-      let updatedBal = currentBal;
-
-      if(reqType==="deposit"){
-        updatedBal = currentBal + amount;
-      }
-
-      if(reqType==="withdraw"){
-        if(currentBal<amount){
-          throw new Error(
-            `Insufficient balance. Available: ${formatBirr(currentBal)}. Requested: ${formatBirr(amount)}.`
-          );
-        }
-
-        updatedBal = currentBal - amount;
-      }
-
-      const existingTxs = Array.isArray(userRow.transactions)
-        ? [...userRow.transactions]
-        : [];
-
-      existingTxs.unshift({
-        type:reqType==="deposit"
-          ? "ADMIN DEPOSIT APPROVED"
-          : "ADMIN WITHDRAW APPROVED",
-        amount:reqType==="deposit" ? amount : -amount,
-        description:`Approved ${reqType} request #${id}`,
-        date:new Date().toISOString()
-      });
-
-      const {error:userErr} = await sbClient
-        .from(USERS_TABLE)
-        .update({
-          balance:updatedBal,
-          transactions:existingTxs.slice(0,300)
-        })
-        .eq("unique_id",userRow.unique_id);
-
-      if(userErr){
-        throw new Error(`Balance update failed: ${userErr.message}`);
-      }
-    }
-
     /*
-      Update only a request that is still pending.
-      This reduces the chance of two concurrent clicks processing it.
+      Only the request's status column is updated.
+      No user balance or transaction fields are touched.
     */
-    const {data,error:reqErr} = await sbClient
+    const {data,error} = await sbClient
       .from(reqTable)
       .update({status:nextStatus})
       .eq("id",requestId)
       .eq("status","pending")
       .select("id");
 
-    if(reqErr){
-      throw new Error(
-        `Request status update failed: ${reqErr.message}. Check the user's balance before retrying.`
-      );
+    if(error){
+      throw new Error(`Request status update failed: ${error.message}`);
     }
 
     if(!data || data.length===0){
-      throw new Error(
-        "Request was already processed or could not be updated. Check the user's balance before retrying."
-      );
+      throw new Error("Request was already processed or could not be updated.");
     }
 
-    showNotice(`Request #${id} ${action}d successfully.`,"ok");
+    showNotice(`Request #${id} ${action}d successfully. User balance unchanged.`,"ok");
+
     await refreshAll();
 
   }catch(err){
